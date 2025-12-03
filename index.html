@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sliding Puzzle Maze</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: #1a1a1a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: white;
+        }
+
+        #gameContainer {
+            text-align: center;
+        }
+
+        #gameCanvas {
+            border: 3px solid #444;
+            background: #000;
+            cursor: pointer;
+            display: block;
+            margin: 0 auto;
+        }
+
+        #instructions {
+            margin-top: 20px;
+            font-size: 18px;
+            color: #aaa;
+            max-width: 600px;
+            line-height: 1.6;
+        }
+
+        .highlight {
+            color: #9b59b6;
+            font-weight: bold;
+        }
+
+        #timer {
+            margin-top: 10px;
+            font-size: 16px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="600" height="600"></canvas>
+        <div id="instructions"></div>
+        <div id="timer"></div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const instructionsDiv = document.getElementById('instructions');
+        const timerDiv = document.getElementById('timer');
+
+        // Game constants
+        const GRID_SIZE = 4;
+        const TILE_SIZE = canvas.width / GRID_SIZE;
+        const PATH_WIDTH = 40;
+
+        // Game states
+        const STATE = {
+            PREVIEW: 'preview',
+            PUZZLE: 'puzzle',
+            MAZE: 'maze',
+            WIN: 'win'
+        };
+
+        // Game state
+        let gameState = STATE.PREVIEW;
+        let tiles = [];
+        let emptyPos = { x: GRID_SIZE - 1, y: GRID_SIZE - 1 };
+        let player = { x: 0, y: 0 };
+        let doorPos = { x: 0, y: 0 };
+        let selectedTile = null;
+        let previewTimer = 3;
+
+        // Maze pattern - defines which directions have paths from each tile
+        // Each tile has paths in: top, right, bottom, left
+        const mazePattern = [
+            // Row 0
+            [false, true, false, false],  // 0,0 - START
+            [false, true, false, true],   // 1,0
+            [false, true, false, true],   // 2,0
+            [false, false, true, true],   // 3,0
+            // Row 1
+            [false, true, false, false],  // 0,1
+            [false, false, true, true],   // 1,1
+            [true, true, false, false],   // 2,1
+            [true, false, true, true],    // 3,1
+            // Row 2
+            [false, false, true, false],  // 0,2
+            [true, true, false, false],   // 1,2
+            [false, true, true, true],    // 2,2
+            [true, true, false, true],    // 3,2
+            // Row 3
+            [true, true, false, false],   // 0,3
+            [false, false, false, true],  // 1,3
+            [true, true, false, false],   // 2,3 - GOAL (door)
+            [false, false, false, true]   // 3,3 - EMPTY initially
+        ];
+
+        // Initialize tiles
+        function initTiles() {
+            tiles = [];
+            for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+                const x = i % GRID_SIZE;
+                const y = Math.floor(i / GRID_SIZE);
+                tiles.push({
+                    id: i,
+                    currentX: x,
+                    currentY: y,
+                    correctX: x,
+                    correctY: y,
+                    paths: mazePattern[i]
+                });
+            }
+            emptyPos = { x: GRID_SIZE - 1, y: GRID_SIZE - 1 };
+            player = { x: TILE_SIZE * 0.5, y: TILE_SIZE * 0.5 };
+            doorPos = { x: TILE_SIZE * 2.5, y: TILE_SIZE * 3.5 };
+        }
+
+        // Draw a single tile
+        function drawTile(tile) {
+            const x = tile.currentX * TILE_SIZE;
+            const y = tile.currentY * TILE_SIZE;
+
+            // Draw tile background
+            ctx.fillStyle = '#000';
+            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+
+            // Draw tile border
+            ctx.strokeStyle = '#222';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+
+            // Draw maze paths
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = PATH_WIDTH;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            const centerX = x + TILE_SIZE / 2;
+            const centerY = y + TILE_SIZE / 2;
+            const [top, right, bottom, left] = tile.paths;
+
+            ctx.beginPath();
+
+            // Draw paths from center to edges
+            if (top) {
+                ctx.moveTo(centerX, centerY);
+                ctx.lineTo(centerX, y);
+            }
+            if (right) {
+                ctx.moveTo(centerX, centerY);
+                ctx.lineTo(x + TILE_SIZE, centerY);
+            }
+            if (bottom) {
+                ctx.moveTo(centerX, centerY);
+                ctx.lineTo(centerX, y + TILE_SIZE);
+            }
+            if (left) {
+                ctx.moveTo(centerX, centerY);
+                ctx.lineTo(x, centerY);
+            }
+
+            // Always draw a small center circle
+            ctx.moveTo(centerX + PATH_WIDTH/3, centerY);
+            ctx.arc(centerX, centerY, PATH_WIDTH/3, 0, Math.PI * 2);
+
+            ctx.stroke();
+
+            // Draw start indicator on first tile
+            if (tile.correctX === 0 && tile.correctY === 0) {
+                ctx.fillStyle = '#4CAF50';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('START', centerX, y + 20);
+            }
+
+            // Draw door on goal tile
+            if (tile.correctX === 2 && tile.correctY === 3) {
+                drawDoor(centerX, centerY);
+            }
+        }
+
+        // Draw door icon
+        function drawDoor(x, y) {
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(x - 15, y - 20, 30, 40);
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.arc(x + 8, y, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#654321';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x - 15, y - 20, 30, 40);
+        }
+
+        // Draw player (purple dot)
+        function drawPlayer() {
+            ctx.fillStyle = '#9b59b6';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        // Check if puzzle is solved
+        function isPuzzleSolved() {
+            for (let tile of tiles) {
+                if (tile.id !== GRID_SIZE * GRID_SIZE - 1) {
+                    if (tile.currentX !== tile.correctX || tile.currentY !== tile.correctY) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // Check if a tile can slide
+        function canSlide(tile) {
+            const dx = Math.abs(tile.currentX - emptyPos.x);
+            const dy = Math.abs(tile.currentY - emptyPos.y);
+            return (dx === 1 && dy === 0) || (dx === 0 && dy === 1);
+        }
+
+        // Slide a tile
+        function slideTile(tile) {
+            if (!canSlide(tile)) return false;
+
+            const tempX = tile.currentX;
+            const tempY = tile.currentY;
+            tile.currentX = emptyPos.x;
+            tile.currentY = emptyPos.y;
+            emptyPos.x = tempX;
+            emptyPos.y = tempY;
+
+            return true;
+        }
+
+        // Scramble puzzle with valid moves
+        function scramblePuzzle() {
+            const moves = 100;
+            for (let i = 0; i < moves; i++) {
+                const validTiles = tiles.filter(t =>
+                    t.id !== GRID_SIZE * GRID_SIZE - 1 && canSlide(t)
+                );
+                if (validTiles.length > 0) {
+                    const randomTile = validTiles[Math.floor(Math.random() * validTiles.length)];
+                    slideTile(randomTile);
+                }
+            }
+        }
+
+        // Check if position is on a white path
+        function isOnPath(x, y) {
+            for (let tile of tiles) {
+                if (tile.id === GRID_SIZE * GRID_SIZE - 1) continue;
+
+                const tileX = tile.currentX * TILE_SIZE;
+                const tileY = tile.currentY * TILE_SIZE;
+                const centerX = tileX + TILE_SIZE / 2;
+                const centerY = tileY + TILE_SIZE / 2;
+
+                // Check if point is near center
+                const distToCenter = Math.sqrt((x - centerX) ** 2 + (y - centerY) ** 2);
+                if (distToCenter <= PATH_WIDTH / 2) {
+                    return true;
+                }
+
+                // Check each path direction
+                const [top, right, bottom, left] = tile.paths;
+
+                if (top && x >= centerX - PATH_WIDTH/2 && x <= centerX + PATH_WIDTH/2
+                    && y >= tileY && y <= centerY) {
+                    return true;
+                }
+                if (right && y >= centerY - PATH_WIDTH/2 && y <= centerY + PATH_WIDTH/2
+                    && x >= centerX && x <= tileX + TILE_SIZE) {
+                    return true;
+                }
+                if (bottom && x >= centerX - PATH_WIDTH/2 && x <= centerX + PATH_WIDTH/2
+                    && y >= centerY && y <= tileY + TILE_SIZE) {
+                    return true;
+                }
+                if (left && y >= centerY - PATH_WIDTH/2 && y <= centerY + PATH_WIDTH/2
+                    && x >= tileX && x <= centerX) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Check if player reached the door
+        function hasReachedDoor() {
+            const doorTile = tiles.find(t => t.correctX === 2 && t.correctY === 3);
+            if (!doorTile) return false;
+
+            const doorX = doorTile.currentX * TILE_SIZE + TILE_SIZE / 2;
+            const doorY = doorTile.currentY * TILE_SIZE + TILE_SIZE / 2;
+            const dist = Math.sqrt((player.x - doorX) ** 2 + (player.y - doorY) ** 2);
+
+            return dist < 25;
+        }
+
+        // Render function
+        function render() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw all tiles except empty
+            for (let tile of tiles) {
+                if (tile.id !== GRID_SIZE * GRID_SIZE - 1) {
+                    drawTile(tile);
+                }
+            }
+
+            // Draw empty space indicator in puzzle mode
+            if (gameState === STATE.PUZZLE) {
+                ctx.fillStyle = '#111';
+                ctx.fillRect(
+                    emptyPos.x * TILE_SIZE,
+                    emptyPos.y * TILE_SIZE,
+                    TILE_SIZE,
+                    TILE_SIZE
+                );
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 5]);
+                ctx.strokeRect(
+                    emptyPos.x * TILE_SIZE,
+                    emptyPos.y * TILE_SIZE,
+                    TILE_SIZE,
+                    TILE_SIZE
+                );
+                ctx.setLineDash([]);
+            }
+
+            // Draw player in maze mode
+            if (gameState === STATE.MAZE || gameState === STATE.WIN) {
+                drawPlayer();
+            }
+
+            // Draw preview countdown
+            if (gameState === STATE.PREVIEW) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 48px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('Memorize the maze!', canvas.width / 2, canvas.height / 2 - 40);
+                ctx.fillStyle = '#9b59b6';
+                ctx.font = 'bold 72px Arial';
+                ctx.fillText(Math.ceil(previewTimer), canvas.width / 2, canvas.height / 2 + 40);
+            }
+
+            // Draw win message
+            if (gameState === STATE.WIN) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#4CAF50';
+                ctx.font = 'bold 64px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('YOU WIN!', canvas.width / 2, canvas.height / 2 - 40);
+                ctx.fillStyle = '#fff';
+                ctx.font = '24px Arial';
+                ctx.fillText('Click to play again', canvas.width / 2, canvas.height / 2 + 40);
+            }
+        }
+
+        // Update instructions
+        function updateInstructions() {
+            switch(gameState) {
+                case STATE.PREVIEW:
+                    instructionsDiv.innerHTML = '<span class="highlight">Study the maze!</span> You have 3 seconds to memorize the path.';
+                    break;
+                case STATE.PUZZLE:
+                    instructionsDiv.innerHTML = '<span class="highlight">Slide the tiles</span> to restore the maze. Click adjacent tiles to slide them into the empty space.';
+                    break;
+                case STATE.MAZE:
+                    instructionsDiv.innerHTML = '<span class="highlight">Navigate the maze!</span> Move your mouse to guide the purple dot from START to the door.';
+                    break;
+                case STATE.WIN:
+                    instructionsDiv.innerHTML = '<span class="highlight">Congratulations!</span> You solved the puzzle and completed the maze!';
+                    break;
+            }
+        }
+
+        // Handle mouse click
+        canvas.addEventListener('click', (e) => {
+            if (gameState === STATE.WIN) {
+                // Restart game
+                initGame();
+                return;
+            }
+
+            if (gameState !== STATE.PUZZLE) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            const tileX = Math.floor(mouseX / TILE_SIZE);
+            const tileY = Math.floor(mouseY / TILE_SIZE);
+
+            const clickedTile = tiles.find(t =>
+                t.currentX === tileX && t.currentY === tileY && t.id !== GRID_SIZE * GRID_SIZE - 1
+            );
+
+            if (clickedTile && canSlide(clickedTile)) {
+                slideTile(clickedTile);
+
+                if (isPuzzleSolved()) {
+                    gameState = STATE.MAZE;
+                    updateInstructions();
+                }
+
+                render();
+            }
+        });
+
+        // Handle mouse move for maze navigation
+        canvas.addEventListener('mousemove', (e) => {
+            if (gameState !== STATE.MAZE) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            // Try to move player towards mouse, but only if staying on path
+            const dx = mouseX - player.x;
+            const dy = mouseY - player.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist > 0) {
+                const speed = 3;
+                const moveX = (dx / dist) * speed;
+                const moveY = (dy / dist) * speed;
+
+                const newX = player.x + moveX;
+                const newY = player.y + moveY;
+
+                // Only move if new position is on path
+                if (isOnPath(newX, newY)) {
+                    player.x = newX;
+                    player.y = newY;
+
+                    // Check if reached door
+                    if (hasReachedDoor()) {
+                        gameState = STATE.WIN;
+                        updateInstructions();
+                    }
+
+                    render();
+                }
+            }
+        });
+
+        // Game loop for preview countdown
+        function gameLoop() {
+            if (gameState === STATE.PREVIEW) {
+                previewTimer -= 1/60;
+                if (previewTimer <= 0) {
+                    gameState = STATE.PUZZLE;
+                    scramblePuzzle();
+                    updateInstructions();
+                }
+                render();
+            }
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Initialize game
+        function initGame() {
+            initTiles();
+            gameState = STATE.PREVIEW;
+            previewTimer = 3;
+            updateInstructions();
+            render();
+            gameLoop();
+        }
+
+        // Start game
+        initGame();
+    </script>
+</body>
+</html>
