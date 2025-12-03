@@ -354,8 +354,8 @@
                 ctx.setLineDash([]);
             }
 
-            // Draw player in maze mode
-            if (gameState === STATE.MAZE || gameState === STATE.WIN) {
+            // Draw player in preview and maze modes
+            if (gameState === STATE.PREVIEW || gameState === STATE.MAZE || gameState === STATE.WIN) {
                 drawPlayer();
             }
 
